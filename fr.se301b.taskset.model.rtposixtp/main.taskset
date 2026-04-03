@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<taskset:TaskSet xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:taskset="http://www.example.org/taskset" name="main">
+  <ownedTasks name="T1" period="1000" behavior="">
+    <ownedPorts name="po" direction="OUT" dataType="CHAR" outgoingConnections="//@ownedConnections.0"/>
+  </ownedTasks>
+  <ownedTasks name="T2" period="2000" behavior=""/>
+  <ownedTasks name="T3" kind="SPORADIC" minimumDelay="6000" behavior="">
+    <ownedPorts name="pi" dataType="CHAR" incomingConnections="//@ownedConnections.0"/>
+  </ownedTasks>
+  <ownedConnections name="conn1" queueSize="5" sourcePort="//@ownedTasks.0/@ownedPorts.0" destPort="//@ownedTasks.2/@ownedPorts.0"/>
+</taskset:TaskSet>

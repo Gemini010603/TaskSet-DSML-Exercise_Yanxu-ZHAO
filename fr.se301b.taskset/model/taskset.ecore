@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="taskset" nsURI="http://www.example.org/taskset" nsPrefix="taskset">
+  <eClassifiers xsi:type="ecore:EClass" name="TaskSet" eSuperTypes="#//NamedElement">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
+      <details key="constraints" value="UniqueTaskNames"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="schedulingPolicy" eType="#//SchedulingPolicy"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="ownedTasks" upperBound="-1"
+        eType="#//Task" containment="true" eOpposite="#//Task/taskSet"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="ownedConnections" upperBound="-1"
+        eType="#//Connection" containment="true" eOpposite="#//Connection/taskSet"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Task" eSuperTypes="#//NamedElement">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
+      <details key="constraints" value="UniquePortNames PositivePeriod PositiveMinimumDelay"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="kind" eType="#//ThreadKind"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="period" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="minimumDelay" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="behavior" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="ownedPorts" upperBound="-1"
+        eType="#//Port" containment="true" eOpposite="#//Port/task"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="taskSet" eType="#//TaskSet"
+        eOpposite="#//TaskSet/ownedTasks"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Port" eSuperTypes="#//NamedElement">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="direction" eType="#//PortDirection"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="dataType" eType="#//DataType"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="task" eType="#//Task" eOpposite="#//Task/ownedPorts"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="outgoingConnections" upperBound="-1"
+        eType="#//Connection" eOpposite="#//Connection/sourcePort"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="incomingConnections" upperBound="-1"
+        eType="#//Connection" eOpposite="#//Connection/destPort"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Connection" eSuperTypes="#//NamedElement">
+    <eAnnotations source="http://www.eclipse.org/emf/2002/Ecore">
+      <details key="constraints" value="PortTypesMatch SourceIsOutput DestIsInput PositiveQueueSize"/>
+    </eAnnotations>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="queueSize" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EInt"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="sourcePort" lowerBound="1"
+        eType="#//Port" eOpposite="#//Port/outgoingConnections"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="destPort" lowerBound="1"
+        eType="#//Port" eOpposite="#//Port/incomingConnections"/>
+    <eStructuralFeatures xsi:type="ecore:EReference" name="taskSet" eType="#//TaskSet"
+        eOpposite="#//TaskSet/ownedConnections"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="NamedElement" abstract="true">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"/>
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="qualifiedName" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString"
+        volatile="true" transient="true" unsettable="true" derived="true" iD="true"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EEnum" name="DataType">
+    <eLiterals name="INT" literal="INT"/>
+    <eLiterals name="FLOAT" value="1" literal="FLOAT"/>
+    <eLiterals name="CHAR" value="2" literal="CHAR"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EEnum" name="ThreadKind">
+    <eLiterals name="PERIODIC" literal="PERIODIC"/>
+    <eLiterals name="SPORADIC" value="1" literal="SPORADIC"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EEnum" name="SchedulingPolicy">
+    <eLiterals name="RMS" literal="RMS"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EEnum" name="PortDirection">
+    <eLiterals name="IN" literal="IN"/>
+    <eLiterals name="OUT" value="1" literal="OUT"/>
+  </eClassifiers>
+</ecore:EPackage>

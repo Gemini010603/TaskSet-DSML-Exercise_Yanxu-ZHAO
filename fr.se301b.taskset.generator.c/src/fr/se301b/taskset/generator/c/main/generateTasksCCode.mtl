@@ -1,0 +1,262 @@
+[comment encoding = UTF-8 /]
+[**
+ * The documentation of the module generateTasksCCode.
+ */]
+[module generateTasksCCode('http://www.example.org/taskset')]
+
+[**
+ * The documentation of the template generateTasksCCode.
+ * @param aTaskSet
+ */]
+[template public generateTasksCCode(aTaskSet : TaskSet)]
+[comment @main/]
+[file (aTaskSet.name + '.c', false, 'UTF-8')]
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#define __USE_UNIX98
+#include <pthread.h>
+#include <sched.h>
+#include <errno.h>
+
+#include "threads_dispatch.h"
+#include "threads_ports.h"
+
+unsigned int get_time_ns();
+void simulate_exec_time(unsigned int exec_time_ns);
+
+pthread_mutex_t start_barrier_mutex;
+pthread_cond_t start_barrier_cond;
+pthread_cond_t main_barrier_cond;
+
+char reached_barrier = 0;
+
+#define NB_THREADS [aTaskSet.ownedTasks->size()/]
+
+[for (task : Task | aTaskSet.ownedTasks)]
+void [task.name.normalize()/]_body();
+[/for]
+
+[for (task : Task | aTaskSet.ownedTasks)]
+[if (task.kind = ThreadKind::PERIODIC)]
+// Initialization of data for task [task.name/] (periodic, period = [task.period/] ms)
+[else]
+// Initialization of data for task [task.name/] (sporadic, period = [task.minimumDelay/] ms)
+[/if]
+[if (task.connectedInputPorts()->isEmpty())]
+thread_config_t [task.name.normalize()/]_info = { [task.period/], 0 };
+[else]
+[if (task.kind = ThreadKind::PERIODIC)]
+[let ports : OrderedSet(Port) = task.connectedInputPorts()]
+[let indices : Sequence(Integer) = task.portIndices()]
+[for (idx : Integer | indices)]
+[let port : Port = ports->at(indices->indexOf(idx))]
+[port.dataType.toString().normalizeType()/] [task.name.normalize()/]_q_port[idx/]_content['['/][port.incomingConnections->first().queueSize/][']'/] = { [listOf('0', port.incomingConnections->first().queueSize)/] };
+port_queue_t [task.name.normalize()/]_q_port[idx/] = { [port.incomingConnections->first().queueSize/], -1, -1, 0, sizeof([port.dataType.toString().normalizeType()/]), [task.name.normalize()/]_q_port[idx/]_content };
+[/let]
+[/for]
+
+pthread_mutex_t [task.name.normalize()/]_q_rez;
+pthread_cond_t [task.name.normalize()/]_q_event;
+thread_config_t [task.name.normalize()/]_info;
+thread_queue_t [task.name.normalize()/]_q = { &[task.name.normalize()/]_q_rez, &[task.name.normalize()/]_q_event, (union thread_config*) &[task.name.normalize()/]_info,
+		0, 0, { [for (idx : Integer | indices)]&[task.name.normalize()/]_q_port[idx/][/for] } };
+[/let]
+[/let]
+[else]
+[let ports : OrderedSet(Port) = task.connectedInputPorts()]
+[let indices : Sequence(Integer) = task.portIndices()]
+[for (idx : Integer | indices)]
+[let port : Port = ports->at(indices->indexOf(idx))]
+// one message queue of size [port.incomingConnections->first().queueSize/], each message is a [port.dataType.toString().normalizeType()/]
+[port.dataType.toString().normalizeType()/] [task.name.normalize()/]_q_port[idx/]_content['['/][port.incomingConnections->first().queueSize/][']'/] = { [listOf('0', port.incomingConnections->first().queueSize)/] };
+port_queue_t [task.name.normalize()/]_q_port[idx/] = { [port.incomingConnections->first().queueSize/], -1, -1, 0, sizeof([port.dataType.toString().normalizeType()/]), [task.name.normalize()/]_q_port[idx/]_content };
+[/let]
+[/for]
+
+pthread_mutex_t [task.name.normalize()/]_q_rez;
+pthread_cond_t [task.name.normalize()/]_q_event;
+sporadic_thread_config_t [task.name.normalize()/]_info;
+thread_queue_t [task.name.normalize()/]_q = { &[task.name.normalize()/]_q_rez, &[task.name.normalize()/]_q_event, (union thread_config*) &[task.name.normalize()/]_info,
+		0, 0, { [for (idx : Integer | indices)]&[task.name.normalize()/]_q_port[idx/][/for] } };
+struct timespec [task.name.normalize()/]_timespec;
+sporadic_thread_config_t [task.name.normalize()/]_info = { [task.minimumDelay/], &[task.name.normalize()/]_timespec, &[task.name.normalize()/]_q, 0 };
+[/let]
+[/let]
+[/if]
+[/if]
+
+[/for]
+int main(int argc, char *argv['['/][']'/]) {
+	printf("Starting taskset program\n");
+	int max_prio = sched_get_priority_max(SCHED_FIFO);
+	int min_prio = sched_get_priority_min(SCHED_FIFO);
+
+	pthread_t thId = pthread_self();
+	pthread_setschedprio(thId, min_prio); // we put the main thread at
+	// the min prio to make sure
+	// other threads start as soon
+	// as they are ready (no
+	// preemtion of T1, T2, and T3
+	// by the main thread).
+
+	pthread_mutex_init(&start_barrier_mutex, PTHREAD_MUTEX_NORMAL);
+	pthread_cond_init(&start_barrier_cond, NULL);
+	pthread_cond_init(&main_barrier_cond, NULL);
+
+[for (task : Task | aTaskSet.ownedTasks)]
+[if (task.kind = ThreadKind::PERIODIC)]
+	init_periodic_config(&[task.name.normalize()/]_info);
+[else]
+	init_sporadic_config((thread_config_t*) &[task.name.normalize()/]_info);
+[/if]
+[/for]
+
+[let tasksList : OrderedSet(Task) = aTaskSet.ownedTasks]
+[let taskCount : Integer = tasksList->size()]
+[for (task : Task | tasksList)]
+[let prio : Integer = taskCount - tasksList->indexOf(task) + 1]
+	pthread_t [task.name.normalize()/]_tid;
+	[if (tasksList->indexOf(task) = 1)]
+	int errorCode = create_fp_thread(min_prio + [prio/], 40960, (void*) [task.name.normalize()/]_body, &[task.name.normalize()/]_tid, SCHED_FIFO);
+	[else]
+	errorCode = create_fp_thread(min_prio + [prio/], 40960, (void*) [task.name.normalize()/]_body, &[task.name.normalize()/]_tid, SCHED_FIFO);
+	[/if]
+
+	if (errorCode != E_OK) {
+		return EXIT_FAILURE;
+	}
+
+[/let]
+[/for]
+[/let]
+[/let]
+	printf("Before lock\n");
+
+	pthread_mutex_lock(&start_barrier_mutex);
+
+	printf("After mutex lock\n");
+	while (reached_barrier < NB_THREADS) {
+		printf("Inside while %d\n", reached_barrier);
+		pthread_cond_wait(&main_barrier_cond, &start_barrier_mutex);
+	}
+	pthread_mutex_unlock(&start_barrier_mutex);
+
+	printf("After barrier\n");
+
+	set_start_time();
+
+	pthread_cond_broadcast(&start_barrier_cond);
+
+[for (task : Task | aTaskSet.ownedTasks)]
+	pthread_join([task.name.normalize()/]_tid, NULL);
+[/for]
+}
+
+[for (task : Task | aTaskSet.ownedTasks)]
+void [task.name.normalize()/]_body() {
+	printf("Starting [task.name/]\n");
+	pthread_mutex_lock(&start_barrier_mutex);
+	reached_barrier++;
+	pthread_cond_signal(&main_barrier_cond);
+	pthread_cond_wait(&start_barrier_cond, &start_barrier_mutex);
+	pthread_mutex_unlock(&start_barrier_mutex);
+
+	while (1) {
+[if (task.kind = ThreadKind::PERIODIC)]
+		display_relative_date("Start thread [task.name/]",
+				([task.name.normalize()/]_info.periodic_config).iteration_counter);
+
+[if (task.behavior <> null and task.behavior <> '')]
+		[task.behavior/]
+[else]
+		simulate_exec_time([(task.period * 400000000 / 1000).floor()/]); // [(task.period * 400/1000).floor()/] ms;
+[/if]
+
+		printf("Finish thread [task.name/]\n");
+[for (port : Port | task.ownedPorts->select(p | p.direction = PortDirection::OUT and p.outgoingConnections->notEmpty()))]
+[let conn : Connection = port.outgoingConnections->first()]
+
+		static char c = 0;
+		c++;
+		SendOutput_runtime(&[conn.destPort.task.name.normalize()/]_q, 0, &c);
+[/let]
+[/for]
+[for (port : Port | task.connectedInputPorts())]
+[let conn : Connection = port.incomingConnections->first()]
+		char c;
+		GetValue_runtime([task.name.normalize()/]_info.global_q, 0, &c);
+		printf("[task.name/], received data: %d\n", c);
+[/let]
+[/for]
+
+		await_periodic_dispatch(&[task.name.normalize()/]_info);
+[else]
+		StatusType status = await_sporadic_dispatch([task.name.normalize()/]_info.global_q);
+[for (port : Port | task.connectedInputPorts())]
+		ReceiveInputs_runtime([task.name.normalize()/]_info.global_q, 0);
+[/for]
+		printf("Start thread [task.name/]\n");
+
+[for (port : Port | task.ownedPorts->select(p | p.direction = PortDirection::OUT and p.outgoingConnections->notEmpty()))]
+[let conn : Connection = port.outgoingConnections->first()]
+		static char c = 0;
+		c++;
+		SendOutput_runtime(&[conn.destPort.task.name.normalize()/]_q, 0, &c);
+[/let]
+[/for]
+[for (port : Port | task.connectedInputPorts())]
+[let conn : Connection = port.incomingConnections->first()]
+		char c;
+		GetValue_runtime([task.name.normalize()/]_info.global_q, 0, &c);
+		printf("[task.name/], received data: %d\n", c);
+[/let]
+[/for]
+
+[if (task.behavior <> null and task.behavior <> '')]
+		[task.behavior/]
+[else]
+		simulate_exec_time([(task.minimumDelay * 2000000000 / 6000).floor()/]); // [(task.minimumDelay * 200/6000).floor()/] ms;
+[/if]
+
+		printf("Finish thread [task.name/]\n");
+[/if]
+	}
+}
+
+[/for]
+[/file]
+[/template]
+
+[query public normalize(name : String) : String = 
+self.replaceAll('-', '_')
+/]
+
+[query public normalizeType(dataType : String) : String = 
+if self = 'CHAR' then 'char' else if self = 'INT' then 'int' else if self = 'FLOAT' then 'float' else 'char' endif endif endif
+/]
+
+[query private connections(port : Port) : OrderedSet(Connection) = 
+self.task.taskSet.ownedConnections->select(con | con.sourcePort = self or con.destPort = self)
+/]
+
+[query private isConnected(port : Port) : Boolean = 
+not self.connections()->isEmpty()
+/]
+
+[query private connectedInputPorts(task : Task) : OrderedSet(Port) = 
+self.ownedPorts->select(port | port.direction = PortDirection::IN)->select(port | port.isConnected())
+/]
+
+[query private connectedOutputPorts(task : Task) : OrderedSet(Port) = 
+self.ownedPorts->select(port | port.direction = PortDirection::OUT)->select(port | port.isConnected())
+/]
+
+[query private listOf(token : String, nbToken : Integer) : String = 
+if nbToken = 1 then token else token + ', ' + self.listOf(token, nbToken - 1) endif
+/]
+
+[query public portIndices(task : Task) : Sequence(Integer) = 
+let ports : OrderedSet(Port) = task.connectedInputPorts() in
+Sequence{1..ports->size()}
+/]
